@@ -100,6 +100,7 @@ If you want to test the filter, use a CIDR range that isn't too narrow (a /32 wo
 This is a sample. For production, consider these items that the sample leaves out on purpose:
 
 - Run the Lambda function in a VPC (it needs a NAT gateway or VPC endpoints to reach Secrets Manager and Slack), add a dead-letter queue, and set reserved concurrency.
+- The access-log bucket (`<name>-logs`) has no access logging of its own, because logging a bucket to itself creates a log for every log write. Add a separate bucket if you need it.
 - Turn on S3 Object Lock if your compliance rules need immutable alert logs.
 - The Slack webhook URL can't be rotated automatically by Secrets Manager. Rotate it in Slack and update the secret on a schedule.
 - The protected subnets assign public IP addresses and route to an internet gateway so that you can send test traffic through the firewall. Use private subnets for real workloads.

@@ -247,8 +247,13 @@ Resources:
   rAccessLogBucket:
     Type: AWS::S3::Bucket
     Metadata:
+      checkov:
+        skip:
+          - id: CKV_AWS_18
+            comment: This bucket receives the access logs of the alert bucket. Logging it to itself would create a log for every log write, so it has no access logging. Add a separate bucket for production.
       guard:
         SuppressedRules:
+          - S3_BUCKET_LOGGING_ENABLED
           - S3_BUCKET_DEFAULT_LOCK_ENABLED
           - S3_BUCKET_NO_PUBLIC_RW_ACL
           - S3_BUCKET_REPLICATION_ENABLED
@@ -267,9 +272,6 @@ Resources:
         RestrictPublicBuckets: true
       VersioningConfiguration:
         Status: Enabled
-      LoggingConfiguration:
-        DestinationBucketName: !Sub ${pAlertS3Bucket}-logs
-        LogFilePrefix: access-logs-of-the-log-bucket/
   rAccessLogBucketPolicy:
     Type: 'AWS::S3::BucketPolicy'
     Properties:
@@ -286,9 +288,7 @@ Resources:
               StringEquals:
                 'aws:SourceAccount': !Ref AWS::AccountId
               ArnLike:
-                'aws:SourceArn':
-                  - !Sub 'arn:${AWS::Partition}:s3:::${pAlertS3Bucket}'
-                  - !Sub 'arn:${AWS::Partition}:s3:::${pAlertS3Bucket}-logs'
+                'aws:SourceArn': !Sub 'arn:${AWS::Partition}:s3:::${pAlertS3Bucket}'
           - Sid: EnforceTLS
             Effect: Deny
             Principal: "*"

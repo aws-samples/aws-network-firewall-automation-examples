@@ -14,6 +14,7 @@ This is sample code for non-production use. Review it with your security team be
 
 - Lambda is not in a VPC, has no dead-letter queue and no reserved concurrency.
 - S3 Object Lock is not enabled.
+- The access-log bucket has no access logging of its own (logging it to itself would create a log for every log write). Use a separate bucket if you need it.
 - The Slack webhook secret has no rotation schedule (Slack webhooks can't be rotated automatically).
 - Protected subnets assign public IP addresses and the firewall subnets route to an internet gateway, so that test traffic can pass through the firewall.
 - Server-side encryption of the S3 buckets uses SSE-S3, because S3 can't deliver server access logs to a bucket that uses SSE-KMS.
