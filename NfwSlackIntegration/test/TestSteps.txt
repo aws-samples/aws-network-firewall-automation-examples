@@ -1,23 +1,11 @@
-1. Create  an Ec2 instance in one of the protected subnet
-2. Use the following  user data to install a web server on the ec2 instance:
+Test steps (see README.md, section "Test"):
+1. Create an Amazon Linux 2023 EC2 instance in one of the protected subnets. Use a security group that allows HTTP only from your own IP address (My IP). Do not allow 0.0.0.0/0.
+2. Use the following user data to install a web server on the instance:
 #!/bin/bash
-yum install httpd -y
-systemctl start httpd
-systemctl stop firewalld
-cd /var/www/html
-echo "Hello!! this is Venki's test installation, 200 OK" > index.html
-
-
-3. Create the following NFW rules:
-stateless rule:
-Source: 0.0.0.0/0
-Destination 10.0.3.65/32 ( Private IP of the Ec2)
-Action: Forward
-
-StatefUl rule:
-Protocol: HTTP
-Source ip/port: Any / Any
-Destination ip/port: Any /Any
-
-
-Test end point: <Get the public IP of the web server>cd ,,
+dnf install -y httpd
+systemctl enable --now httpd
+echo "Hello!! this is a NFW alert test page, 200 OK" > /var/www/html/index.html
+3. Create a stateful rule group that alerts on HTTP traffic (protocol HTTP, source any, destination any, action Alert) and add it to the firewall policy AWS-Network-Firewall-Policy.
+3a. Change the stateless default actions of the policy to "Forward to stateful rule groups" (the default is Pass, which skips the stateful rules).
+4. Open http://<public IP of the web server> from your computer. The alert appears in the Slack channel.
+5. Delete the instance and the rule group when you finish.

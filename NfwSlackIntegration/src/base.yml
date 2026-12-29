@@ -1,7 +1,5 @@
-# (c) 2021 Amazon Web Services, Inc. or its affiliates. All Rights Reserved.
-# This AWS Content is provided subject to the terms of the AWS Customer
-# Agreement available at https://aws.amazon.com/agreement/ or other written
-# agreement between Customer and Amazon Web Services, Inc.
+# Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+# SPDX-License-Identifier: MIT-0
 
 AWSTemplateFormatVersion: 2010-09-09
 Description: "Slack Integration (uksb-eds96h908t)(tag: SlackIntegration)"
@@ -74,7 +72,8 @@ Parameters:
     Default: 10.10.4.0/24
   pS3BucketName:
     Type: String
-    Default: bucket-where-source-is - us-w2-yourname-lambda-functions
+    Description: Name of the existing S3 bucket where you uploaded the templates and the Lambda code.
+    Default: amzn-s3-demo-source-bucket
   pS3KeyPrefix:
     Type: String
     Default: aod-test
@@ -102,7 +101,9 @@ Parameters:
     Default: webhookUrl
   pWebHookUrl:
     Type: String
-    Default: "https://hooks.slack.com/services/2T21BH0T59T/499BB02N1J1/Tokenvaluegdjdjdjkdk"
+    NoEcho: true
+    Description: Slack incoming webhook URL. It is stored in AWS Secrets Manager.
+    AllowedPattern: ^https://.+$
   pSecretTagName:
     Type: String
     Default: AppName
@@ -114,17 +115,24 @@ Parameters:
   #   Default: bucket-where-source-is - us-w2-yourname-lambda-functions
   pAlertS3Bucket:
     Type: String
-    Default: unique-bucket-name-please - us-w2-yourname-security-aod-alerts
+    Description: Name of the S3 bucket to create for the alerts. A second bucket named <name>-logs holds its access logs, so use at most 58 characters.
+    Default: amzn-s3-demo-nfw-alerts
+    MaxLength: 58
+    AllowedPattern: ^[a-z0-9][a-z0-9.-]*[a-z0-9]$
   pdestCidr:
     Type: String
-    Default: Destination Cider range filter to alert
+    Default: ""
+    Description: Destination CIDR range filter. Leave empty for no destination filter.
+    AllowedPattern: ^$|^[0-9a-fA-F:.]+/[0-9]{1,3}$
   pdestCondition:
     Type: String
     AllowedValues: [include, exclude]
     Default: include  
   psrcCidr:
     Type: String
-    Default: Source Cider range filter to alert  
+    Default: ""
+    Description: Source CIDR range filter. Leave empty for no source filter.
+    AllowedPattern: ^$|^[0-9a-fA-F:.]+/[0-9]{1,3}$  
   psrcCondition:
     Type: String
     AllowedValues: [include, exclude]
@@ -188,9 +196,7 @@ Resources:
         pVpcEndpoints: !GetAtt rFireWall.Outputs.oNetworkFirewallEndpoint
         pInternetGatewayId: !GetAtt rFireWall.Outputs.oInternetGatewayId
 
-  rSlackNFWIntegration: # Creates alertin infra Alert bucket, s3 event config, reoles and permissions, lambda for slack.
-    DependsOn:
-      - rFireWall
+  rSlackNFWIntegration: # Creates the alerting infrastructure: alert bucket, S3 event configuration, roles and permissions, and the Lambda function for Slack.
     Type: AWS::CloudFormation::Stack
     Properties:
       TemplateURL: !Sub

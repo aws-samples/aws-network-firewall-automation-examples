@@ -1,8 +1,5 @@
-# (c) 2020 Amazon Web Services, Inc. or its affiliates. All Rights Reserved.
-# This AWS Content is provided subject to the terms of the AWS Customer
-# Agreement available at https://aws.amazon.com/agreement/ or other written
-# agreement between Customer and Amazon Web Services, Inc.
-# Author : vaidys@amazon.com
+# Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+# SPDX-License-Identifier: MIT-0
 
 AWSTemplateFormatVersion: 2010-09-09
 Description: Creates the route table for IGW with VPCE for ingress inspection
