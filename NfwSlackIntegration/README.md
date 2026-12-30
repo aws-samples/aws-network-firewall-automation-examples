@@ -29,7 +29,7 @@ Not included: the Slack channel and webhook, a test EC2 instance, test firewall 
 ## Prerequisites
 
 - An AWS account and permissions to create the resources above (including IAM roles and KMS keys).
-- A Slack channel and an [incoming webhook URL](https://api.slack.com/messaging/webhooks). Webhooks that you create through a Slack app post to the channel that you chose when you created them, and Slack ignores the `channel` and `username` values that the function sends. Those values are used only with legacy webhooks.
+- A Slack channel and an [incoming webhook URL](https://api.slack.com/messaging/webhooks). The template accepts only `https://hooks.slack.com/` URLs, so that alerts can't go to a mistyped endpoint. Webhooks that you create through a Slack app post to the channel that you chose when you created them, and Slack ignores the `channel` and `username` values that the function sends. Those values are used only with legacy webhooks.
 - An Amazon S3 bucket in the Region where you deploy, to hold the template and code files.
 
 ## Deploy
@@ -94,6 +94,10 @@ The templates don't create a test instance. To generate an alert:
 If your account uses VPC Block Public Access in `block-ingress` mode, requests from the internet to the instance are blocked and no alert is generated. Don't turn it off for this test. Instead, send traffic out from the instance: allow outbound HTTP only to one destination IP address in the security group, and run `curl http://<that IP>/` on the instance. The alert rule then matches the outbound request. Use an alert rule on `tcp` port 80 (for example `alert tcp any any -> any 80`) if the destination doesn't answer HTTP.
 
 If you want to test the filter, use a CIDR range that isn't too narrow (a /32 would be too narrow and a /8 too broad).
+
+## Data that leaves AWS
+
+The function sends the alert details to Slack: source and destination IP addresses and ports, the protocol, the rule signature and the action (and domain names, if your rules match them). Slack is outside AWS, so check that this data can be shared with your Slack workspace before you deploy, and use the CIDR filters to limit what is sent.
 
 ## Production hardening
 

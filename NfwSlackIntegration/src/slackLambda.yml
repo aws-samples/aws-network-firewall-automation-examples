@@ -43,8 +43,8 @@ Parameters:
   pWebHookUrl:
     Type: String
     NoEcho: true
-    Description: Slack incoming webhook URL. It is stored in AWS Secrets Manager.
-    AllowedPattern: ^https://.+$
+    Description: Slack incoming webhook URL (https://hooks.slack.com/...). It is stored in AWS Secrets Manager.
+    AllowedPattern: ^https://hooks\.slack\.com/.+$
   pSecretTagName:
     Type: String
     Default: AppName

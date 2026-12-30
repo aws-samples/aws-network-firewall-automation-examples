@@ -10,6 +10,10 @@ This is sample code for non-production use. Review it with your security team be
 - **AWS Secrets Manager**: stores the Slack webhook URL. The `pWebHookUrl` parameter uses `NoEcho`.
 - **AWS Lambda**: the execution role can only write to its own log group, read one secret, decrypt with the one key (through Secrets Manager and Lambda only) and read objects under `nfwAlerts/` in the alert bucket.
 
+## Data that leaves AWS
+
+Alert data (source and destination IP addresses and ports, protocol, rule signature, action, and domain names if your rules match them) is sent to Slack, which is outside AWS. Make sure that you may share this data with your Slack workspace. The `pWebHookUrl` parameter accepts only `https://hooks.slack.com/` URLs.
+
 ## Accepted for a sample
 
 - Lambda is not in a VPC, has no dead-letter queue and no reserved concurrency.
