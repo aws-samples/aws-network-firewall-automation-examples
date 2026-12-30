@@ -1,11 +1,7 @@
-# (c) 2021 Amazon Web Services, Inc. or its affiliates. All Rights Reserved.
-# This AWS Content is provided subject to the terms of the AWS Customer
-# Agreement available at https://aws.amazon.com/agreement/ or other written
-# agreement between Customer and Amazon Web Services, Inc.
-# Author : vramaam@amazon.com
-
+# Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+# SPDX-License-Identifier: MIT-0
 AWSTemplateFormatVersion: 2010-09-09
-Description: Configures NFW alerts, creates S3 to store alerts, configure lambda events on s3, creates lambda function to push alerts to slack channel .
+Description: Configures NFW alerts, creates an S3 bucket to store the alerts, configures a Lambda event on the bucket, and creates the Lambda function that pushes the alerts to a Slack channel.
 Metadata:
   'AWS::CloudFormation::Interface':
     ParameterGroups:
@@ -13,15 +9,14 @@ Metadata:
           default: Slack Integration Configuration
         Parameters:
           - pNFWArn
-          # - pSlackSecretArn
           - pAWSSecretName4Slack
           - pSlackChannelName
-          - pSlackUserName  
+          - pSlackUserName
           - pSecretKey
           - pWebHookUrl
           - plambdaSrcS3
           - plambdaSrcS3Prefix
-          - pAlertS3Bucket     
+          - pAlertS3Bucket
           - pSecretTagName
           - pSecretTagValue
           - pdestCidr
@@ -31,70 +26,157 @@ Metadata:
 Parameters:
   pNFWArn:
     Type: String
-    Default: "AWS Network firewall arn"
-  # pSlackSecretArn:
-  #   Type: String
-  #   Default: ""
+    Description: ARN of the AWS Network Firewall whose alerts are sent to Slack. The base.yml template passes this value.
+    AllowedPattern: ^arn:aws[a-z-]*:network-firewall:.+$
   pAWSSecretName4Slack:
     Type: String
-    Default: "SlackEndpointUrl"  
+    Default: "SlackEndpointUrl"
   pSlackChannelName:
     Type: String
-    Default: iosengard-notifications
+    Default: somename-notifications
   pSlackUserName:
     Type: String
-    Default: 'Venki Ram'    
+    Default: 'Slack User'
   pSecretKey:
     Type: String
     Default: webhookUrl
   pWebHookUrl:
     Type: String
-    Default: "https://hooks.slack.com/services/abcd/EFGHH/9FkfhkfjhfjhV5NfN9N7WQeD"
+    NoEcho: true
+    Description: Slack incoming webhook URL (https://hooks.slack.com/...). It is stored in AWS Secrets Manager.
+    AllowedPattern: ^https://hooks\.slack\.com/.+$
   pSecretTagName:
     Type: String
     Default: AppName
   pSecretTagValue:
     Type: String
-    Default: LambdaSlackIntegration    
+    Default: LambdaSlackIntegration
   plambdaSrcS3:
     Type: String
-    Default: venki-lambda-functions
-  plambdaSrcS3Prefix: 
+    Description: Name of the existing S3 bucket that holds the Lambda deployment package.
+    Default: amzn-s3-demo-source-bucket
+  plambdaSrcS3Prefix:
     Type: String
     Default: lambda-source
   pAlertS3Bucket:
     Type: String
+    Description: Name of the S3 bucket to create for the alerts. A second bucket named <name>-logs holds its access logs, so use at most 58 characters.
+    MaxLength: 58
+    AllowedPattern: ^[a-z0-9][a-z0-9.-]*[a-z0-9]$
   pdestCidr:
     Type: String
-    Default: Destination Cider range filter to alert
+    Default: ""
+    Description: Destination CIDR range filter. Leave empty for no destination filter.
+    AllowedPattern: ^$|^[0-9a-fA-F:.]+/[0-9]{1,3}$
   pdestCondition:
     Type: String
     AllowedValues: [include, exclude]
-    Default: include  
+    Default: include
   psrcCidr:
     Type: String
-    Default: Source Cider range filter to alert  
+    Default: ""
+    Description: Source CIDR range filter. Leave empty for no source filter.
+    AllowedPattern: ^$|^[0-9a-fA-F:.]+/[0-9]{1,3}$
   psrcCondition:
     Type: String
     AllowedValues: [include, exclude]
-    Default: include  
+    Default: include
 Resources:
+  rSlackKmsKey:
+    Type: AWS::KMS::Key
+    Properties:
+      Description: Encrypts the Slack webhook secret and the Lambda log group.
+      EnableKeyRotation: true
+      KeyPolicy:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: AllowAccountAdministration
+            Effect: Allow
+            Principal:
+              AWS: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:root
+            Action: kms:*
+            Resource: '*'
+          - Sid: AllowCloudWatchLogs
+            Effect: Allow
+            Principal:
+              Service: !Sub logs.${AWS::Region}.amazonaws.com
+            Action:
+              - kms:Encrypt
+              - kms:Decrypt
+              - kms:ReEncrypt*
+              - kms:GenerateDataKey*
+              - kms:DescribeKey
+            Resource: '*'
+            Condition:
+              ArnLike:
+                'kms:EncryptionContext:aws:logs:arn': !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/SlackIntegration
+  rSlackKmsKeyAlias:
+    Type: AWS::KMS::Alias
+    Properties:
+      AliasName: !Sub alias/${AWS::StackName}-slack-integration
+      TargetKeyId: !Ref rSlackKmsKey
   rSlackSecret:
     Type: 'AWS::SecretsManager::Secret'
+    Metadata:
+      guard:
+        SuppressedRules:
+          - SECRETSMANAGER_ROTATION_ENABLED_CHECK
     Properties:
       Name: !Ref pAWSSecretName4Slack
       Description: To store slack endpoint url with access token.
+      KmsKeyId: !Ref rSlackKmsKey
       SecretString: !Join
                       - ''
                       - - '{"'
                         - !Sub ${pSecretKey}
                         - '":"'
-                        - !Sub ${pWebHookUrl}    
+                        - !Sub ${pWebHookUrl}
                         - '"}'
       Tags:
         -
           Key: !Sub ${pSecretTagName}
           Value: !Sub ${pSecretTagValue}
+  rLambdaLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/lambda/SlackIntegration
+      RetentionInDays: 90
+      KmsKeyId: !GetAtt rSlackKmsKey.Arn
+  rLambdaExecutionPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Description: Lets the Slack integration Lambda function write its logs, read the Slack secret and read the alert objects.
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: WriteOwnLogs
+            Effect: Allow
+            Action:
+              - logs:CreateLogStream
+              - logs:PutLogEvents
+            Resource: !Sub ${rLambdaLogGroup.Arn}:*
+          - Sid: ReadSlackSecret
+            Effect: Allow
+            Action: secretsmanager:GetSecretValue
+            Resource: !Ref rSlackSecret
+          - Sid: DecryptSlackSecret
+            Effect: Allow
+            Action: kms:Decrypt
+            Resource: !GetAtt rSlackKmsKey.Arn
+            Condition:
+              StringEquals:
+                'kms:ViaService': !Sub secretsmanager.${AWS::Region}.amazonaws.com
+          - Sid: DecryptEnvironmentVariables
+            Effect: Allow
+            Action: kms:Decrypt
+            Resource: !GetAtt rSlackKmsKey.Arn
+            Condition:
+              StringEquals:
+                'kms:ViaService': !Sub lambda.${AWS::Region}.amazonaws.com
+          - Sid: ReadAlertObjects
+            Effect: Allow
+            Action: s3:GetObject
+            Resource: !Sub arn:${AWS::Partition}:s3:::${pAlertS3Bucket}/nfwAlerts/*
   rLambdaExecutionRole:
     Type: "AWS::IAM::Role"
     Properties:
@@ -105,41 +187,34 @@ Resources:
             Principal:
               Service: lambda.amazonaws.com
             Action: "sts:AssumeRole"
+            Condition:
+              StringEquals:
+                'aws:SourceAccount': !Ref AWS::AccountId
       Path: /
       RoleName: !Sub "${AWS::Region}-SlackIntegrationLambdaExecutionRole"
-      Policies:
-        - PolicyName: cloudwatchlogswrite-policy
-          PolicyDocument:
-            Version: '2012-10-17'
-            Statement:
-            - Action:
-              - logs:CreateLogGroup
-              - logs:CreateLogStream
-              - logs:PutLogEvents
-              Resource: "*"
-              Effect: Allow 
-        - PolicyName: sectretManager-policy
-          PolicyDocument:
-            Version: '2012-10-17'
-            Statement:
-            - Action: "secretsmanager:*"
-              Resource: !Ref rSlackSecret
-              Effect: Allow 
-        - PolicyName: s3-bucket-access-policy
-          PolicyDocument:
-            Version: '2012-10-17'
-            Statement:
-            - Action: "s3:*"
-              Resource:
-                - !Sub "arn:aws:s3:::${pAlertS3Bucket}"
-                - !Sub "arn:aws:s3:::${pAlertS3Bucket}/*"
-              Effect: Allow 
+      ManagedPolicyArns:
+        - !Ref rLambdaExecutionPolicy
   rSlackIntegrationLambda:
     Type: 'AWS::Lambda::Function'
     DependsOn:
-      - rLambdaExecutionRole
+      - rLambdaLogGroup
+    Metadata:
+      guard:
+        SuppressedRules:
+          - LAMBDA_CONCURRENCY_CHECK
+          - LAMBDA_DLQ_CHECK
+          - LAMBDA_INSIDE_VPC
+      checkov:
+        skip:
+          - id: CKV_AWS_117
+            comment: Accepted for this sample. The function only calls Secrets Manager and Slack, so a VPC would need a NAT gateway. See Production hardening in the README.
+          - id: CKV_AWS_116
+            comment: Accepted for this sample. Add a dead-letter queue for production.
+          - id: CKV_AWS_115
+            comment: Accepted for this sample. Reserved concurrency can't be set in accounts with a low concurrency quota.
     Properties:
       FunctionName: SlackIntegration
+      KmsKeyArn: !GetAtt rSlackKmsKey.Arn
       Handler: "slack-lambda.lambda_handler"
       Role:
         'Fn::GetAtt':
@@ -148,7 +223,7 @@ Resources:
       Code:
         S3Bucket: !Ref plambdaSrcS3
         S3Key: !Sub ${plambdaSrcS3Prefix}/slack-lambda.py.zip
-      Runtime: python3.7
+      Runtime: python3.13
       MemorySize: 128
       Timeout: 300
       Environment:
@@ -156,30 +231,101 @@ Resources:
           slackChannel: !Ref pSlackChannelName
           slackUser: !Ref pSlackUserName
           secretArn: !Ref rSlackSecret
-          slackSecretName: !Ref pAWSSecretName4Slack
-          secretRegion: !Sub "${AWS::Region}"
+          secretKey: !Ref pSecretKey
           destCidr: !Ref pdestCidr
           destCondition: !Ref pdestCondition
           srcCidr: !Ref psrcCidr
           srcCondition: !Ref psrcCondition
   rLambdaPermission:
     Type: AWS::Lambda::Permission
-    DependsOn: rSlackIntegrationLambda
     Properties:
       Action: lambda:InvokeFunction
       FunctionName: !Ref rSlackIntegrationLambda
-      Principal: s3.amazonaws.com 
-      SourceArn: !Sub "arn:aws:s3:::${pAlertS3Bucket}"
+      Principal: s3.amazonaws.com
+      SourceArn: !Sub "arn:${AWS::Partition}:s3:::${pAlertS3Bucket}"
       SourceAccount: !Ref 'AWS::AccountId'
+  rAccessLogBucket:
+    Type: AWS::S3::Bucket
+    Metadata:
+      checkov:
+        skip:
+          - id: CKV_AWS_18
+            comment: This bucket receives the access logs of the alert bucket. Logging it to itself would create a log for every log write, so it has no access logging. Add a separate bucket for production.
+      guard:
+        SuppressedRules:
+          - S3_BUCKET_LOGGING_ENABLED
+          - S3_BUCKET_DEFAULT_LOCK_ENABLED
+          - S3_BUCKET_NO_PUBLIC_RW_ACL
+          - S3_BUCKET_REPLICATION_ENABLED
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub ${pAlertS3Bucket}-logs
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: 'AES256'
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      VersioningConfiguration:
+        Status: Enabled
+  rAccessLogBucketPolicy:
+    Type: 'AWS::S3::BucketPolicy'
+    Properties:
+      Bucket: !Ref rAccessLogBucket
+      PolicyDocument:
+        Statement:
+          - Sid: AllowS3ServerAccessLogs
+            Effect: Allow
+            Principal:
+              Service: logging.s3.amazonaws.com
+            Action: s3:PutObject
+            Resource: !Sub 'arn:${AWS::Partition}:s3:::${pAlertS3Bucket}-logs/*'
+            Condition:
+              StringEquals:
+                'aws:SourceAccount': !Ref AWS::AccountId
+              ArnLike:
+                'aws:SourceArn': !Sub 'arn:${AWS::Partition}:s3:::${pAlertS3Bucket}'
+          - Sid: EnforceTLS
+            Effect: Deny
+            Principal: "*"
+            Action: 's3:*'
+            Resource:
+              - !Sub 'arn:${AWS::Partition}:s3:::${pAlertS3Bucket}-logs'
+              - !Sub 'arn:${AWS::Partition}:s3:::${pAlertS3Bucket}-logs/*'
+            Condition:
+              Bool:
+                "aws:SecureTransport": false
   rNfwAlertBucket:
     Type: AWS::S3::Bucket
-    DependsOn: rLambdaPermission
+    Metadata:
+      guard:
+        SuppressedRules:
+          - S3_BUCKET_DEFAULT_LOCK_ENABLED
+          - S3_BUCKET_NO_PUBLIC_RW_ACL
+          - S3_BUCKET_REPLICATION_ENABLED
+    DependsOn:
+      - rLambdaPermission
+      - rAccessLogBucketPolicy
     Properties:
       BucketName: !Ref pAlertS3Bucket
       BucketEncryption:
         ServerSideEncryptionConfiguration:
           - ServerSideEncryptionByDefault:
-              SSEAlgorithm: 'AES256'      
+              SSEAlgorithm: 'AES256'
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      VersioningConfiguration:
+        Status: Enabled
+      LoggingConfiguration:
+        DestinationBucketName: !Ref rAccessLogBucket
+        LogFilePrefix: access-logs/
       NotificationConfiguration:
         LambdaConfigurations:
           - Event: 's3:ObjectCreated:Put'
@@ -190,8 +336,6 @@ Resources:
                     Value: gz
             Function: !GetAtt [ rSlackIntegrationLambda, Arn]
   rNfwAlertBucketPolicy:
-    DependsOn:
-      - rNfwAlertBucket
     Type: 'AWS::S3::BucketPolicy'
     Properties:
       Bucket: !Ref rNfwAlertBucket
@@ -199,14 +343,22 @@ Resources:
         Statement:
           - Action: 's3:PutObject'
             Condition:
-              StringEquals: 
+              StringEquals:
                 s3:x-amz-acl: bucket-owner-full-control
+                'aws:SourceAccount': !Ref AWS::AccountId
+              ArnLike:
+                'aws:SourceArn': !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:*'
             Effect: Allow
             Principal:
               Service: delivery.logs.amazonaws.com
-            Resource: !Sub 'arn:${AWS::Partition}:s3:::${pAlertS3Bucket}/*'
+            Resource: !Sub 'arn:${AWS::Partition}:s3:::${pAlertS3Bucket}/nfwAlerts/*'
             Sid: AWSLogDeliveryWrite
           - Action: 's3:GetBucketAcl'
+            Condition:
+              StringEquals:
+                'aws:SourceAccount': !Ref AWS::AccountId
+              ArnLike:
+                'aws:SourceArn': !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:*'
             Effect: Allow
             Principal:
               Service: delivery.logs.amazonaws.com
@@ -214,14 +366,14 @@ Resources:
             Sid: AWSLogDeliveryAclCheck
           - Action: 's3:*'
             Condition:
-              Bool: 
-                "aws:SecureTransport": "false"          
+              Bool:
+                "aws:SecureTransport": false
             Effect: Deny
             Principal: "*"
-            Resource: 
+            Resource:
               - !Sub 'arn:${AWS::Partition}:s3:::${pAlertS3Bucket}'
               - !Sub 'arn:${AWS::Partition}:s3:::${pAlertS3Bucket}/*'
-            Sid: AWSLogDeliveryEnforceTLS          
+            Sid: AWSLogDeliveryEnforceTLS
   rNFWLoggingConfiguration:
     DependsOn:
       - rNfwAlertBucketPolicy
@@ -233,7 +385,7 @@ Resources:
           - LogType: ALERT
             LogDestinationType: S3
             LogDestination:
-              bucketName: !Ref pAlertS3Bucket 
+              bucketName: !Ref pAlertS3Bucket
               prefix: nfwAlerts
 Outputs:
   oAlertBucket:

@@ -1,10 +1,7 @@
-# (c) 2020 Amazon Web Services, Inc. or its affiliates. All Rights Reserved.
-# This AWS Content is provided subject to the terms of the AWS Customer
-# Agreement available at https://aws.amazon.com/agreement/ or other written
-# agreement between Customer and Amazon Web Services, Inc.
-# Author : vaidys@amazon.com
+# Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+# SPDX-License-Identifier: MIT-0
 AWSTemplateFormatVersion: 2010-09-09
-Description: Template creates the VPC with firewall, protected and private subnets along with AWS Network Firewall, NAT Gateways and necessary VPC routing.
+Description: Template creates the VPC with firewall, firewall subnets and protected subnets along with AWS Network Firewall and the necessary VPC routing.
 
 Metadata:
   'AWS::CloudFormation::Interface':
@@ -64,7 +61,6 @@ Resources:
 # NetworkFirewallSubnets
   rIgw:
     Type: AWS::EC2::InternetGateway
-    DependsOn: rVpc
     Properties:
       Tags:
         - Key: Name
@@ -84,9 +80,11 @@ Resources:
           Value: !Sub ${pVpcName}-network-firewall-subnet-rt
   rNetworkFirewallSubnetRtDefaultRoute:
     Type: AWS::EC2::Route
-    DependsOn:
-      - rIgw
-      - rAttachIgw
+    Metadata:
+      guard:
+        SuppressedRules:
+          - NO_UNRESTRICTED_ROUTE_TO_IGW
+    DependsOn: rAttachIgw
     Properties:
       RouteTableId: !Ref rNetworkFirewallSubnetRt
       DestinationCidrBlock: 0.0.0.0/0
@@ -94,10 +92,10 @@ Resources:
 
   rNetworkFirewallSubnet1:
     Type: AWS::EC2::Subnet
-    DependsOn: rVpc
     Properties:
       VpcId: !Ref rVpc
       CidrBlock: !Ref pNetworkFirewallSubnet1Cidr
+      MapPublicIpOnLaunch: false
       AvailabilityZone: !Ref pNetworkFirewallSubnetAz1
       Tags:
         - Key: Name
@@ -109,10 +107,10 @@ Resources:
       RouteTableId: !Ref rNetworkFirewallSubnetRt
   rNetworkFirewallSubnet2:
     Type: AWS::EC2::Subnet
-    DependsOn: rVpc
     Properties:
       VpcId: !Ref rVpc
       CidrBlock: !Ref pNetworkFirewallSubnet2Cidr
+      MapPublicIpOnLaunch: false
       AvailabilityZone: !Ref pNetworkFirewallSubnetAz2
       Tags:
         - Key: Name
@@ -140,9 +138,15 @@ Resources:
           Value: !Sub ${pVpcName}-protected-subnet-rt-2
   rProtectedSubnet1:
     Type: AWS::EC2::Subnet
+    Metadata:
+      guard:
+        SuppressedRules:
+          - SUBNET_AUTO_ASSIGN_PUBLIC_IP_DISABLED
     Properties:
       VpcId: !Ref rVpc
       CidrBlock: !Ref pProtectedSubnet1Cidr
+      # Instances in the protected subnets get a public IP so that you can send test traffic through the firewall.
+      # For production workloads, set this to false and use private subnets.
       MapPublicIpOnLaunch: true
       AvailabilityZone: !Ref pProtectedSubnetAz1
       Tags:
@@ -155,9 +159,15 @@ Resources:
       RouteTableId: !Ref rProtectedSubnetRt1
   rProtectedSubnet2:
     Type: AWS::EC2::Subnet
+    Metadata:
+      guard:
+        SuppressedRules:
+          - SUBNET_AUTO_ASSIGN_PUBLIC_IP_DISABLED
     Properties:
       VpcId: !Ref rVpc
       CidrBlock: !Ref pProtectedSubnet2Cidr
+      # Instances in the protected subnets get a public IP so that you can send test traffic through the firewall.
+      # For production workloads, set this to false and use private subnets.
       MapPublicIpOnLaunch: true
       AvailabilityZone: !Ref pProtectedSubnetAz2
       Tags:
